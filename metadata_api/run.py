@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import dlt
@@ -30,6 +31,11 @@ TOKEN_USAGE_LOOKBACK = timedelta(days=2)
 MAX_TOKEN_USAGE_WINDOW_DAYS = 366
 
 
+def _api_token() -> str:
+    """ORCHESTRA_API_TOKEN if set, else the ORCHESTRA_API_KEY Orchestra injects into every Python task."""
+    return dlt.secrets.get("orchestra_api_token") or os.environ["ORCHESTRA_API_KEY"]
+
+
 @dlt.resource(primary_key="time_from", write_disposition="merge")
 def agent_token_usage(time_from: datetime, time_to: datetime):
     """Daily input/output tokens spent by agent sessions, summed across the account."""
@@ -38,7 +44,7 @@ def agent_token_usage(time_from: datetime, time_to: datetime):
     try:
         response = requests.get(
             f"{AGENTS_API_URL}/usage",
-            headers={"Authorization": f"Bearer {dlt.secrets['orchestra_api_token']}"},
+            headers={"Authorization": f"Bearer {_api_token()}"},
             params={
                 "time_from": day_start.isoformat(),
                 "time_to": time_to.isoformat(),
@@ -69,7 +75,7 @@ def _incident_events_since(incident_id: str, since: datetime | None):
     while True:
         response = requests.get(
             f"{ENGINE_API_URL}/incidents/{incident_id}/events",
-            headers={"Authorization": f"Bearer {dlt.secrets['orchestra_api_token']}"},
+            headers={"Authorization": f"Bearer {_api_token()}"},
             params={"page": page, "page_size": 100},
         )
         body = response.json()
@@ -148,7 +154,7 @@ def _orchestra_api_config(
             "base_url": f"{ENGINE_API_URL}/",
             "auth": {
                 "type": "bearer",
-                "token": dlt.secrets["orchestra_api_token"],
+                "token": _api_token(),
             },
         },
         "resource_defaults": {
