@@ -6,11 +6,7 @@ import dlt
 from dlt.sources.helpers import requests
 from dlt.sources.helpers.rest_client.paginators import PageNumberPaginator
 from dlt.sources.rest_api import rest_api_resources, rest_api_source
-from orchestra_sdk.linked_connections import (
-    LinkedConnection,
-    get_linked_connection,
-    list_linked_connections,
-)
+from orchestra_sdk.linked_connections import LinkedConnection, list_linked_connections
 
 # The Orchestra API caps time_from/time_to to a 7-day window per request, and
 # time_from cannot be earlier than 2023-01-01.
@@ -309,26 +305,30 @@ LINKED_DESTINATIONS = {
 }
 
 
-def destination_for(warehouse: str, connection_id: str | None = None):
-    """The warehouse connection linked to the Python connection, if there is one.
-    Otherwise dlt reads DESTINATION__<WAREHOUSE>__CREDENTIALS__* from the secrets."""
+def destination_for(warehouse: str):
+    """The warehouse connection linked to the Python connection, read from the
+    <INTEGRATION>__<CONNECTION_ID>__<FIELD> variables Orchestra sets for it.
+    Without one, dlt reads DESTINATION__<WAREHOUSE>__CREDENTIALS__* instead."""
     integration, build = LINKED_DESTINATIONS.get(warehouse, (None, None))
-    if not any(c.integration == integration for c in list_linked_connections()):
+    linked = [c for c in list_linked_connections() if c.integration == integration]
+    if not linked:
         return warehouse
-    connection = get_linked_connection(integration, connection_id)
-    print(f"Using linked {integration} connection '{connection.connection_id}'.")
-    return build(connection)
+    if len(linked) > 1:
+        raise ValueError(
+            f"{len(linked)} {integration} connections are linked to the Python connection: link one."
+        )
+    print(f"Using linked {integration} connection '{linked[0].connection_id}'.")
+    return build(linked[0])
 
 
 def orchestra_metadata_api_dlt_pipeline(
     warehouse: str,
     backfill_days: int = 0,
     schema: str = "orchestra_metadata_app",
-    connection_id: str | None = None,
 ) -> None:
     pipeline = dlt.pipeline(
         pipeline_name="orchestra_metadata",
-        destination=destination_for(warehouse, connection_id),
+        destination=destination_for(warehouse),
         dataset_name=schema,
     )
 
@@ -373,15 +373,10 @@ if __name__ == "__main__":
         default="orchestra_metadata_app",
         help="Schema (dataset in BigQuery) to load into. Defaults to orchestra_metadata_app.",
     )
-    parser.add_argument(
-        "--connection-id",
-        help="Linked warehouse connection to use, when several of that warehouse are linked.",
-    )
     args = parser.parse_args()
 
     orchestra_metadata_api_dlt_pipeline(
         args.warehouse,
         backfill_days=args.backfill_days,
         schema=args.schema,
-        connection_id=args.connection_id,
     )
