@@ -1,10 +1,16 @@
 import argparse
+import json
 from datetime import datetime, timedelta, timezone
 
 import dlt
 from dlt.sources.helpers import requests
 from dlt.sources.helpers.rest_client.paginators import PageNumberPaginator
 from dlt.sources.rest_api import rest_api_resources, rest_api_source
+from orchestra_sdk.linked_connections import (
+    LinkedConnection,
+    get_linked_connection,
+    list_linked_connections,
+)
 
 # The Orchestra API caps time_from/time_to to a 7-day window per request, and
 # time_from cannot be earlier than 2023-01-01.
@@ -251,11 +257,79 @@ def _backfill_windows(days: int):
         window_end = window_start
 
 
-def orchestra_metadata_api_dlt_pipeline(warehouse: str, backfill_days: int = 0) -> None:
+def _snowflake(c: LinkedConnection):
+    return dlt.destinations.snowflake(
+        credentials={
+            "host": c["snowflake_account"],
+            "username": c["snowflake_user"],
+            "password": c.get("snowflake_password"),
+            "private_key": c.get("snowflake_private_key"),
+            "private_key_passphrase": c.get("snowflake_private_key_passphrase"),
+            "role": c["snowflake_role"],
+            "warehouse": c["snowflake_warehouse"],
+            "database": c["snowflake_database"],
+        }
+    )
+
+
+def _bigquery(c: LinkedConnection):
+    info = c["service_account_json"]
+    return dlt.destinations.bigquery(
+        credentials=info if isinstance(info, str) else json.dumps(info),
+        location=c["location"],
+    )
+
+
+def _mssql(c: LinkedConnection):
+    if c["authentication_type"] != "USERNAME_PASSWORD":
+        raise ValueError("Only username/password SQL Server connections are supported.")
+    return dlt.destinations.mssql(
+        credentials={
+            "host": c["server"],
+            "port": int(c["port"]),
+            "database": c["database"],
+            "username": c["user"],
+            "password": c["password"],
+        }
+    )
+
+
+def _motherduck(c: LinkedConnection):
+    return dlt.destinations.motherduck(
+        credentials={"database": c["database_name"], "password": c["access_token"]}
+    )
+
+
+# warehouse argument -> (Orchestra integration, builds a dlt destination from its fields)
+LINKED_DESTINATIONS = {
+    "snowflake": ("SNOWFLAKE", _snowflake),
+    "bigquery": ("GCP_BIG_QUERY", _bigquery),
+    "mssql": ("SQL_SERVER", _mssql),
+    "motherduck": ("MOTHERDUCK", _motherduck),
+}
+
+
+def destination_for(warehouse: str, connection_id: str | None = None):
+    """The warehouse connection linked to the Python connection, if there is one.
+    Otherwise dlt reads DESTINATION__<WAREHOUSE>__CREDENTIALS__* from the secrets."""
+    integration, build = LINKED_DESTINATIONS.get(warehouse, (None, None))
+    if not any(c.integration == integration for c in list_linked_connections()):
+        return warehouse
+    connection = get_linked_connection(integration, connection_id)
+    print(f"Using linked {integration} connection '{connection.connection_id}'.")
+    return build(connection)
+
+
+def orchestra_metadata_api_dlt_pipeline(
+    warehouse: str,
+    backfill_days: int = 0,
+    dataset_name: str = "orchestra_metadata_app",
+    connection_id: str | None = None,
+) -> None:
     pipeline = dlt.pipeline(
         pipeline_name="orchestra_metadata",
-        destination=warehouse,
-        dataset_name="orchestra_metadata_app",
+        destination=destination_for(warehouse, connection_id),
+        dataset_name=dataset_name,
     )
 
     if backfill_days > 0:
@@ -294,8 +368,20 @@ if __name__ == "__main__":
             "Defaults to 0 (no backfill)."
         ),
     )
+    parser.add_argument(
+        "--dataset-name",
+        default="orchestra_metadata_app",
+        help="Schema (dataset in BigQuery) to load into. Defaults to orchestra_metadata_app.",
+    )
+    parser.add_argument(
+        "--connection-id",
+        help="Linked warehouse connection to use, when several of that warehouse are linked.",
+    )
     args = parser.parse_args()
 
     orchestra_metadata_api_dlt_pipeline(
-        args.warehouse, backfill_days=args.backfill_days
+        args.warehouse,
+        backfill_days=args.backfill_days,
+        dataset_name=args.dataset_name,
+        connection_id=args.connection_id,
     )

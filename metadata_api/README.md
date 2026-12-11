@@ -3,7 +3,12 @@
 You can easily extract all the metadata from Orchestra into your warehouse. We will be using dlt for this. A [templated pipeline is available to get started](https://app.getorchestra.io/ai-agents/workflows)
 
 1. Copy this `metadata_api` folder to your repo. You will need the `.dlt` folder, `requirements.txt`, and `run.py` files.
-2. Create a [Python integration](https://docs.getorchestra.io/docs/integrations/python/) to execute the dlt script. Ensure you have secrets provisioned - they should follow the dlt schema for adding secrets.
+2. Create a [Python integration](https://docs.getorchestra.io/docs/integrations/python/) to execute the dlt script, with your Orchestra API token in its secrets as `ORCHESTRA_API_TOKEN`.
+3. Give it your warehouse credentials, either way:
+   - **Linked connection:** link your existing Snowflake, BigQuery, SQL Server or MotherDuck connection to the Python connection under **Linked connections**. The script reads its credentials, so nothing is copied into secrets. If several connections of that warehouse are linked, pass `--connection-id <id>`.
+   - **Secrets:** add the dlt `DESTINATION__<WAREHOUSE>__CREDENTIALS__*` variables to the Python connection's secrets (examples below). These are used when no connection of that warehouse is linked.
+
+The data loads into the `orchestra_metadata_app` schema (dataset in BigQuery) of the connection's database. Change it with `--dataset-name`, exposed as the `dataset_name` input in `orchestra_pipeline.yaml`. Linked SQL Server connections must use username/password authentication.
 
 ## What each run loads
 
@@ -25,7 +30,7 @@ This backfills the last 90 days of `pipeline_runs`/`task_runs`/`operations` befo
 
 In the included `orchestra_pipeline.yaml`, this is exposed as the `backfill_days` pipeline input (default `"0"`, meaning no backfill) - set it when triggering a run to backfill on demand.
 
-Examples for Snowflake, BigQuery, MySQL, and MotherDuck are below. Do not forget to add your Orchestra API Token to the `secrets.json` section of the credential as well.
+Secrets examples for Snowflake, SQL Server, BigQuery, and MotherDuck are below, for when you don't use a linked connection.
 
 Snowflake:
 
@@ -41,14 +46,14 @@ Snowflake:
 }
 ```
 
-MySQL:
+SQL Server (use `mssql` as the warehouse argument):
 
 ```json
 {
-    "DESTINATION__MSSQL__CREDENTIALS__DATABASE": "master",
-    "DESTINATION__MSSQL__CREDENTIALS__USERNAME": "OrchestraAdmin",
-    "DESTINATION__MSSQL__CREDENTIALS__PASSWORD": "Orchestra123",
-    "DESTINATION__MSSQL__CREDENTIALS__HOST": "orchestra-test-blah.database.windows.net",
+    "DESTINATION__MSSQL__CREDENTIALS__DATABASE": "DATABASE_NAME",
+    "DESTINATION__MSSQL__CREDENTIALS__USERNAME": "USER_NAME",
+    "DESTINATION__MSSQL__CREDENTIALS__PASSWORD": "SOME_PASSWORD",
+    "DESTINATION__MSSQL__CREDENTIALS__HOST": "your-server.database.windows.net",
     "DESTINATION__MSSQL__CREDENTIALS__PORT": "1433",
     "DESTINATION__MSSQL__CREDENTIALS__CONNECT_TIMEOUT": "15",
     "DESTINATION__MSSQL__CREDENTIALS__QUERY__TRUSTSERVERCERTIFICATE": "yes",
@@ -63,9 +68,9 @@ BigQuery:
 ```json
 {
     "DESTINATION__BIGQUERY__LOCATION": "US",
-    "DESTINATION__BIGQUERY__CREDENTIALS__PROJECT_ID": "orchestrametadatastore",
+    "DESTINATION__BIGQUERY__CREDENTIALS__PROJECT_ID": "your-gcp-project",
     "DESTINATION__BIGQUERY__CREDENTIALS__PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\nALONGSTRING\n-----END PRIVATE KEY-----\n",
-    "DESTINATION__BIGQUERY__CREDENTIALS__CLIENT_EMAIL": "someuser@someaccount.iam.gserviceaccount.com",
+    "DESTINATION__BIGQUERY__CREDENTIALS__CLIENT_EMAIL": "your-service-account@your-gcp-project.iam.gserviceaccount.com",
     "ORCHESTRA_API_TOKEN" : "your_api_token"
 }
 ```
@@ -76,7 +81,7 @@ Use `motherduck` as the warehouse argument when running `run.py`.
 
 ```json
 {
-    "DESTINATION__MOTHERDUCK__CREDENTIALS": "md:///orchestra_metadata_app?motherduck_token=YOUR_MOTHERDUCK_TOKEN",
+    "DESTINATION__MOTHERDUCK__CREDENTIALS": "md:///YOUR_DATABASE?motherduck_token=YOUR_MOTHERDUCK_TOKEN",
     "ORCHESTRA_API_TOKEN" : "your_api_token"
 }
 ```
