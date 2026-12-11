@@ -1,10 +1,13 @@
 import argparse
+import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import dlt
 from dlt.sources.helpers import requests
 from dlt.sources.helpers.rest_client.paginators import PageNumberPaginator
 from dlt.sources.rest_api import rest_api_resources, rest_api_source
+from orchestra_sdk.linked_connections import LinkedConnection, list_linked_connections
 
 # The Orchestra API caps time_from/time_to to a 7-day window per request, and
 # time_from cannot be earlier than 2023-01-01.
@@ -28,6 +31,11 @@ TOKEN_USAGE_LOOKBACK = timedelta(days=2)
 MAX_TOKEN_USAGE_WINDOW_DAYS = 366
 
 
+def _api_token() -> str:
+    """ORCHESTRA_API_TOKEN if set, else the ORCHESTRA_API_KEY Orchestra injects into every Python task."""
+    return dlt.secrets.get("orchestra_api_token") or os.environ["ORCHESTRA_API_KEY"]
+
+
 @dlt.resource(primary_key="time_from", write_disposition="merge")
 def agent_token_usage(time_from: datetime, time_to: datetime):
     """Daily input/output tokens spent by agent sessions, summed across the account."""
@@ -36,7 +44,7 @@ def agent_token_usage(time_from: datetime, time_to: datetime):
     try:
         response = requests.get(
             f"{AGENTS_API_URL}/usage",
-            headers={"Authorization": f"Bearer {dlt.secrets['orchestra_api_token']}"},
+            headers={"Authorization": f"Bearer {_api_token()}"},
             params={
                 "time_from": day_start.isoformat(),
                 "time_to": time_to.isoformat(),
@@ -67,7 +75,7 @@ def _incident_events_since(incident_id: str, since: datetime | None):
     while True:
         response = requests.get(
             f"{ENGINE_API_URL}/incidents/{incident_id}/events",
-            headers={"Authorization": f"Bearer {dlt.secrets['orchestra_api_token']}"},
+            headers={"Authorization": f"Bearer {_api_token()}"},
             params={"page": page, "page_size": 100},
         )
         body = response.json()
@@ -146,7 +154,7 @@ def _orchestra_api_config(
             "base_url": f"{ENGINE_API_URL}/",
             "auth": {
                 "type": "bearer",
-                "token": dlt.secrets["orchestra_api_token"],
+                "token": _api_token(),
             },
         },
         "resource_defaults": {
@@ -251,11 +259,83 @@ def _backfill_windows(days: int):
         window_end = window_start
 
 
-def orchestra_metadata_api_dlt_pipeline(warehouse: str, backfill_days: int = 0) -> None:
+def _snowflake(c: LinkedConnection):
+    return dlt.destinations.snowflake(
+        credentials={
+            "host": c["snowflake_account"],
+            "username": c["snowflake_user"],
+            "password": c.get("snowflake_password"),
+            "private_key": c.get("snowflake_private_key"),
+            "private_key_passphrase": c.get("snowflake_private_key_passphrase"),
+            "role": c["snowflake_role"],
+            "warehouse": c["snowflake_warehouse"],
+            "database": c["snowflake_database"],
+        }
+    )
+
+
+def _bigquery(c: LinkedConnection):
+    info = c["service_account_json"]
+    return dlt.destinations.bigquery(
+        credentials=info if isinstance(info, str) else json.dumps(info),
+        location=c["location"],
+    )
+
+
+def _mssql(c: LinkedConnection):
+    if c["authentication_type"] != "USERNAME_PASSWORD":
+        raise ValueError("Only username/password SQL Server connections are supported.")
+    return dlt.destinations.mssql(
+        credentials={
+            "host": c["server"],
+            "port": int(c["port"]),
+            "database": c["database"],
+            "username": c["user"],
+            "password": c["password"],
+        }
+    )
+
+
+def _motherduck(c: LinkedConnection):
+    return dlt.destinations.motherduck(
+        credentials={"database": c["database_name"], "password": c["access_token"]}
+    )
+
+
+# warehouse argument -> (Orchestra integration, builds a dlt destination from its fields)
+LINKED_DESTINATIONS = {
+    "snowflake": ("SNOWFLAKE", _snowflake),
+    "bigquery": ("GCP_BIG_QUERY", _bigquery),
+    "mssql": ("SQL_SERVER", _mssql),
+    "motherduck": ("MOTHERDUCK", _motherduck),
+}
+
+
+def destination_for(warehouse: str):
+    """The warehouse connection linked to the Python connection, read from the
+    <INTEGRATION>__<CONNECTION_ID>__<FIELD> variables Orchestra sets for it.
+    Without one, dlt reads DESTINATION__<WAREHOUSE>__CREDENTIALS__* instead."""
+    integration, build = LINKED_DESTINATIONS.get(warehouse, (None, None))
+    linked = [c for c in list_linked_connections() if c.integration == integration]
+    if not linked:
+        return warehouse
+    if len(linked) > 1:
+        raise ValueError(
+            f"{len(linked)} {integration} connections are linked to the Python connection: link one."
+        )
+    print(f"Using linked {integration} connection '{linked[0].connection_id}'.")
+    return build(linked[0])
+
+
+def orchestra_metadata_api_dlt_pipeline(
+    warehouse: str,
+    backfill_days: int = 0,
+    schema: str = "orchestra_metadata_app",
+) -> None:
     pipeline = dlt.pipeline(
         pipeline_name="orchestra_metadata",
-        destination=warehouse,
-        dataset_name="orchestra_metadata_app",
+        destination=destination_for(warehouse),
+        dataset_name=schema,
     )
 
     if backfill_days > 0:
@@ -294,8 +374,15 @@ if __name__ == "__main__":
             "Defaults to 0 (no backfill)."
         ),
     )
+    parser.add_argument(
+        "--schema",
+        default="orchestra_metadata_app",
+        help="Schema (dataset in BigQuery) to load into. Defaults to orchestra_metadata_app.",
+    )
     args = parser.parse_args()
 
     orchestra_metadata_api_dlt_pipeline(
-        args.warehouse, backfill_days=args.backfill_days
+        args.warehouse,
+        backfill_days=args.backfill_days,
+        schema=args.schema,
     )
