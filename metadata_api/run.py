@@ -323,13 +323,13 @@ def destination_for(warehouse: str, connection_id: str | None = None):
 def orchestra_metadata_api_dlt_pipeline(
     warehouse: str,
     backfill_days: int = 0,
-    dataset_name: str = "orchestra_metadata_app",
+    schema: str = "orchestra_metadata_app",
     connection_id: str | None = None,
 ) -> None:
     pipeline = dlt.pipeline(
         pipeline_name="orchestra_metadata",
         destination=destination_for(warehouse, connection_id),
-        dataset_name=dataset_name,
+        dataset_name=schema,
     )
 
     if backfill_days > 0:
@@ -369,7 +369,7 @@ if __name__ == "__main__":
         ),
     )
     parser.add_argument(
-        "--dataset-name",
+        "--schema",
         default="orchestra_metadata_app",
         help="Schema (dataset in BigQuery) to load into. Defaults to orchestra_metadata_app.",
     )
@@ -382,6 +382,6 @@ if __name__ == "__main__":
     orchestra_metadata_api_dlt_pipeline(
         args.warehouse,
         backfill_days=args.backfill_days,
-        dataset_name=args.dataset_name,
+        schema=args.schema,
         connection_id=args.connection_id,
     )

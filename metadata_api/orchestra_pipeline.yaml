@@ -7,7 +7,7 @@ pipeline:
         integration: PYTHON
         integration_job: PYTHON_EXECUTE_SCRIPT
         parameters:
-          command: python run.py ${{ inputs.warehouse }} --backfill-days ${{ inputs.backfill_days }} --dataset-name ${{ inputs.dataset_name }}
+          command: python run.py ${{ inputs.warehouse }} --backfill-days ${{ inputs.backfill_days }} --schema ${{ inputs.schema }}
           package_manager: PIP
           python_version: "3.12"
           build_command: pip install -r requirements.txt
@@ -21,7 +21,7 @@ pipeline:
         integration: SNOWFLAKE
         integration_job: SNOWFLAKE_RUN_TEST
         parameters:
-          statement: "SELECT COUNT(*) FROM ${{ inputs.dataset_name }}.PIPELINE_RUNS;"
+          statement: "SELECT COUNT(*) FROM ${{ inputs.schema }}.PIPELINE_RUNS;"
           error_threshold_expression: "= 0"
           warn_threshold_expression: "= 0"
         depends_on: []
@@ -36,7 +36,7 @@ pipeline:
         integration: GCP_BIG_QUERY
         integration_job: GCP_BQ_RUN_TEST
         parameters:
-          query: "SELECT COUNT(*) FROM ${{ inputs.dataset_name }}.pipeline_runs;"
+          query: "SELECT COUNT(*) FROM ${{ inputs.schema }}.pipeline_runs;"
           enable_drive_scope: false
           error_threshold_expression: "= 0"
           warn_threshold_expression: "= 0"
@@ -62,6 +62,6 @@ inputs:
   backfill_days:
     type: string
     default: "0"
-  dataset_name:
+  schema:
     type: string
     default: "orchestra_metadata_app"

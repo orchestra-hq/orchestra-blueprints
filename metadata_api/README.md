@@ -8,7 +8,7 @@ You can easily extract all the metadata from Orchestra into your warehouse. We w
    - **Linked connection:** link your existing Snowflake, BigQuery, SQL Server or MotherDuck connection to the Python connection under **Linked connections**. The script reads its credentials, so nothing is copied into secrets. If several connections of that warehouse are linked, pass `--connection-id <id>`.
    - **Secrets:** add the dlt `DESTINATION__<WAREHOUSE>__CREDENTIALS__*` variables to the Python connection's secrets (examples below). These are used when no connection of that warehouse is linked.
 
-The data loads into the `orchestra_metadata_app` schema (dataset in BigQuery) of the connection's database. Change it with `--dataset-name`, exposed as the `dataset_name` input in `orchestra_pipeline.yaml`. Linked SQL Server connections must use username/password authentication.
+The data loads into the `orchestra_metadata_app` schema (dataset in BigQuery) of the connection's database. Change it with `--schema`, exposed as the `schema` input in `orchestra_pipeline.yaml`. Linked SQL Server connections must use username/password authentication.
 
 ## What each run loads
 
