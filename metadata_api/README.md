@@ -5,7 +5,7 @@ Load Orchestra metadata (pipeline runs, task runs, operations, assets, incidents
 ## Setup
 
 1. Copy this `metadata_api` folder to your repo. You need the `.dlt` folder, `requirements.txt`, `run.py`, and `orchestra_pipeline.yaml` if you import the example pipeline.
-2. Create a [Python connection](https://docs.getorchestra.io/docs/integrations/python/) to run the script, with your Orchestra API token in its secrets as `ORCHESTRA_API_TOKEN`.
+2. Create a [Python connection](https://docs.getorchestra.io/docs/integrations/python/) to run the script. In Orchestra it calls the API with the `ORCHESTRA_API_KEY` every Python task receives, so it needs no API token of its own.
 3. Give the script your warehouse credentials, in one of two ways (see [Warehouse credentials](#warehouse-credentials)):
    - **Linked connection:** link your existing warehouse connection to the Python connection.
    - **Secrets:** add dlt's `DESTINATION__<WAREHOUSE>__CREDENTIALS__*` variables to the Python connection's secrets.
@@ -37,7 +37,8 @@ Environment variables the script reads:
 
 | Variable | Description |
 | --- | --- |
-| `ORCHESTRA_API_TOKEN` | Required. An Orchestra API token. `agent_token_usage` also needs permission to view account settings. |
+| `ORCHESTRA_API_KEY` | Set by Orchestra in every Python task, and used to call the Orchestra API. |
+| `ORCHESTRA_API_TOKEN` | Optional. An Orchestra API token to use instead, for example when running outside Orchestra. `agent_token_usage` needs one with permission to view account settings. |
 | `<INTEGRATION>__<CONNECTION_ID>__<FIELD>` | Set by Orchestra for a linked connection. You do not set these yourself. |
 | `DESTINATION__<WAREHOUSE>__CREDENTIALS__*` | dlt's warehouse credentials, used when no connection for that warehouse is linked. |
 
@@ -71,8 +72,7 @@ Snowflake:
     "DESTINATION__SNOWFLAKE__CREDENTIALS__USERNAME": "USER_NAME",
     "DESTINATION__SNOWFLAKE__CREDENTIALS__HOST": "SNOWFLAKE_ACCOUNT_IDENTIFIER",
     "DESTINATION__SNOWFLAKE__CREDENTIALS__WAREHOUSE": "SOME_WAREHOUSE",
-    "DESTINATION__SNOWFLAKE__CREDENTIALS__ROLE": "ROLE_NAME",
-    "ORCHESTRA_API_TOKEN" : "your_api_token"
+    "DESTINATION__SNOWFLAKE__CREDENTIALS__ROLE": "ROLE_NAME"
 }
 ```
 
@@ -88,8 +88,7 @@ SQL Server (use `mssql` as the warehouse argument):
     "DESTINATION__MSSQL__CREDENTIALS__CONNECT_TIMEOUT": "15",
     "DESTINATION__MSSQL__CREDENTIALS__QUERY__TRUSTSERVERCERTIFICATE": "yes",
     "DESTINATION__MSSQL__CREDENTIALS__QUERY__ENCRYPT": "yes",
-    "DESTINATION__MSSQL__CREDENTIALS__QUERY__LONGASMAX": "yes",
-    "ORCHESTRA_API_TOKEN" : "your_api_token"
+    "DESTINATION__MSSQL__CREDENTIALS__QUERY__LONGASMAX": "yes"
 }
 ```
 
@@ -100,8 +99,7 @@ BigQuery:
     "DESTINATION__BIGQUERY__LOCATION": "US",
     "DESTINATION__BIGQUERY__CREDENTIALS__PROJECT_ID": "your-gcp-project",
     "DESTINATION__BIGQUERY__CREDENTIALS__PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\nALONGSTRING\n-----END PRIVATE KEY-----\n",
-    "DESTINATION__BIGQUERY__CREDENTIALS__CLIENT_EMAIL": "your-service-account@your-gcp-project.iam.gserviceaccount.com",
-    "ORCHESTRA_API_TOKEN" : "your_api_token"
+    "DESTINATION__BIGQUERY__CREDENTIALS__CLIENT_EMAIL": "your-service-account@your-gcp-project.iam.gserviceaccount.com"
 }
 ```
 
@@ -109,8 +107,7 @@ MotherDuck:
 
 ```json
 {
-    "DESTINATION__MOTHERDUCK__CREDENTIALS": "md:///YOUR_DATABASE?motherduck_token=YOUR_MOTHERDUCK_TOKEN",
-    "ORCHESTRA_API_TOKEN" : "your_api_token"
+    "DESTINATION__MOTHERDUCK__CREDENTIALS": "md:///YOUR_DATABASE?motherduck_token=YOUR_MOTHERDUCK_TOKEN"
 }
 ```
 
@@ -118,7 +115,7 @@ MotherDuck:
 
 Each run loads the `pipeline_runs`, `task_runs`, and `operations` that changed since the previous successful run, plus a full snapshot of `assets` and `incidents` (archived incidents included; merged incidents land in the `incidents__children` child table). It also loads `incident_events`, each incident's timeline: the first run loads every event, and later runs only read the events added since the previous successful run, for the incidents that changed since then. The first run loads the last 7 days. Operations are re-read for an extra day, because their cost figures are filled in after they first appear. The end of each run's window is kept in dlt's pipeline state in your destination, so this works even though every Orchestra task starts in a fresh container. A failed run does not move the window on, so the next run picks up where the last successful one ended.
 
-Each run also loads `agent_token_usage`: one row per UTC day with the input and output tokens spent by agent sessions, summed across the whole account (the API does not split it by agent or session). A session's tokens count towards the day it was created, so the last two days are re-read each run. This needs an API token with permission to view account settings; without it, the table is skipped with a warning and the rest of the load carries on.
+Each run also loads `agent_token_usage`: one row per UTC day with the input and output tokens spent by agent sessions, summed across the whole account (the API does not split it by agent or session). A session's tokens count towards the day it was created, so the last two days are re-read each run. An `ORCHESTRA_API_TOKEN` of your own needs permission to view account settings to read it; without that, the table is skipped with a warning and the rest of the load carries on.
 
 Pipeline runs and task runs are read only once, however often the pipeline is scheduled. Operations cost more to re-read on a frequent schedule, since every run re-reads their last day: hourly runs read each operation up to 24 times. Schedule it only as often as you need fresh data. If the pipeline does not succeed for more than 7 days, the next run loads the last 7 days only and prints a warning: fill the gap with `--backfill-days`.
 
