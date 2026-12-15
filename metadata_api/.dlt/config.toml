@@ -2,3 +2,8 @@
 log_level = "DEBUG" # the system log level of dlt
 # use the dlthub_telemetry setting to enable/disable anonymous usage data reporting, see https://dlthub.com/docs/reference/telemetry
 dlthub_telemetry = false
+# Wait out Orchestra API rate limits (429) instead of failing the extract.
+# Large windows (e.g. a first 7-day load) page through 500+ requests.
+request_max_attempts = 12
+request_backoff_factor = 2
+request_max_retry_delay = 120
